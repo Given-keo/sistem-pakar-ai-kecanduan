@@ -1,56 +1,123 @@
-# Welcome to your Expo app 👋
+# AI Awareness
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Aplikasi mobile screening edukatif untuk membantu Generasi Z merefleksikan pola penggunaan AI. Dibangun dengan Expo SDK 58, React Native, TypeScript, Expo Router, dan SQLite lokal. Tidak ada akun, backend, cloud sync, atau pengiriman data ke pihak ketiga.
 
-## Get started
+> **PENTING — data DEMO.** Aplikasi ini **bukan** AIAS-21 resmi. Seluruh 21 butir pertanyaan, skala frekuensi, tujuh dimensi, hipotesis, dan bobot Certainty Factor (CF) di dalam aplikasi adalah **data sintetis berlabel DEMO** (`DEMO-1.0.0`) untuk pengembangan dan pengujian. Data tersebut belum divalidasi dan tidak boleh dipakai sebagai hasil penelitian, diagnosis, atau klaim klinis. Lihat [`sistem-pakar-ai/OPEN_QUESTIONS.md`](sistem-pakar-ai/OPEN_QUESTIONS.md).
 
-1. Install dependencies
+## Fitur MVP
 
-   ```bash
-   npm install
-   ```
+- **Beranda** dengan penjelasan singkat, alur, dan disclaimer.
+- **Kuesioner** 21 butir demo, satu pertanyaan per layar, progres, validasi jawaban, dan state loading/error.
+- **Hasil** berupa persentase CF, tanpa label rendah/sedang/tinggi karena ambang kategori belum disahkan.
+- **Riwayat** tersimpan di SQLite, lengkap dengan detail jawaban dan snapshot nilai CF saat sesi dikerjakan.
+- **Tentang** berisi formula CF, daftar dimensi, batasan, dan informasi privasi.
+- Dukungan mode terang/gelap dan layout responsif untuk web.
 
-2. Start the app
+## Metode Certainty Factor
 
-   ```bash
-   npx expo start
-   ```
+Implementasi berada di [`src/features/screening/services/certaintyFactor.ts`](src/features/screening/services/certaintyFactor.ts) dan bebas dari dependensi React, Expo, maupun database.
 
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```text
+CF[H,E]      = CF[H] × CF[E]
+CFgabung     = CF1 + CF2 × (1 − CF1)
+Persentase   = CF akhir × 100
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Aturan implementasi:
 
-### Other setup steps
+- CF tunggal dan CF pakar divalidasi harus berupa angka berhingga pada rentang `0–1`.
+- Nilai negatif **ditolak** dengan error khusus, karena dokumen sumber hanya mendefinisikan kombinasi untuk CF positif.
+- Evidence dikelompokkan per hipotesis; evidence dari hipotesis berbeda tidak pernah dicampur.
+- Kombinasi dilakukan berurutan untuk seluruh evidence positif pada hipotesis yang sama.
+- Bila knowledge base memiliki lebih dari satu hipotesis, aplikasi tidak mengarang nilai akhir gabungan (`overallCf = null`) sampai aturan agregasi disahkan peneliti.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Struktur proyek
 
-## Learn more
+```text
+src/
+  app/                         # Route Expo Router
+    (tabs)/                    # Beranda, Riwayat, Tentang
+    screening/                 # Kuesioner dan hasil
+    history/[id].tsx           # Detail riwayat
+  features/
+    screening/
+      components/              # Komponen kuesioner
+      data/knowledgeBase.ts    # Knowledge base DEMO
+      hooks/                   # Pemuat data screening
+      services/                # CF engine + evaluasi screening
+    history/hooks/             # Pemuat riwayat
+  shared/
+    components/                # Tombol, kartu, badge, state view, dll.
+    database/                  # Schema, migrasi/seeding, repository
+    types/                     # Tipe domain
+    utils/                     # Format tanggal/persentase, error
+  constants/theme.ts           # Design token
+tests/                         # Vitest: CF, service, knowledge base, SQLite
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+## Menjalankan
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Prasyarat: Node.js dan npm.
 
-## Join the community
+```bash
+npm install
+npx expo start          # pilih Android, iOS, atau web
+```
 
-Join our community of developers creating universal apps.
+Perintah kualitas:
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+```bash
+npm run lint            # ESLint (eslint-config-expo)
+npm run typecheck       # tsc --noEmit
+npm run test            # Vitest, sekali jalan
+npm run test:watch      # Vitest watch mode
+npx expo export --platform web
+npx expo-doctor
+```
+
+Di PowerShell Windows, gunakan `npm.cmd`/`npx.cmd` bila skrip `npm.ps1` diblokir.
+
+## Database lokal
+
+- Nama database: `ai-awareness.db` (`src/shared/database/schema.ts`).
+- Schema dibuat dan knowledge base demo di-seed saat aplikasi pertama kali dibuka (`src/shared/database/migrate.ts`).
+- Tabel `app_metadata` menyimpan versi knowledge base yang aktif. Bila versi berubah, seeding diulang otomatis walaupun `DATABASE_VERSION` tidak dinaikkan.
+- Seeding bersifat idempotent menggunakan `ON CONFLICT` berdasarkan kode stabil.
+- Tabel: `dimensions`, `symptoms`, `answer_options`, `rules`, `diagnosis_history`, `diagnosis_answers`.
+- Sesi disimpan dalam satu transaksi. Teks pertanyaan, label jawaban, CF pengguna, dan CF pakar disimpan sebagai snapshot agar riwayat lama tetap terbaca ketika knowledge base diperbarui.
+- `category_result` sengaja dibiarkan `NULL` karena ambang kategori belum ditetapkan.
+
+## Pengujian
+
+40 unit test berjalan dengan Vitest. Test database memakai `sql.js` (dev-only) sebagai SQLite in-memory sehingga migrasi, pengecekan versi knowledge base, seeding, penyimpanan, dan pembacaan riwayat diuji tanpa emulator.
+
+Cakupan:
+
+- Perkalian CF evidence, kombinasi positif, konversi persentase, penolakan CF negatif/out-of-range, dan pemisahan hipotesis.
+- Evaluasi screening: urutan pertanyaan, jawaban tidak lengkap, opsi tidak dikenal, aturan ganda/kurang, dan multi-hipotesis.
+- Integritas knowledge base demo: 21 butir, 7 dimensi, 3 butir per dimensi, satu aturan per butir.
+- Migrasi idempotent, deteksi perubahan versi knowledge base, seeding, save/list/detail riwayat, dan snapshot riwayat.
+- Opsi jawaban ikut ditandai sebagai data demo, dan hasil multi-hipotesis tidak diisi dengan kode hipotesis rekaan.
+
+## Catatan web
+
+Web memakai output SPA (`web.output: "single"`). `expo-sqlite` di web memerlukan WebAssembly dan header `Cross-Origin-Embedder-Policy: credentialless` serta `Cross-Origin-Opener-Policy: same-origin`; keduanya dikonfigurasi di `metro.config.js` (dev server) dan plugin `expo-router` pada `app.json` (EAS Hosting). Saat men-deploy folder `dist`, host statis juga **wajib** mengirim kedua header tersebut agar SQLite web berfungsi. `public/_headers` menyediakan header itu untuk host yang mendukung format Netlify/Cloudflare Pages; untuk host lain, konfigurasikan setara di server atau CDN. Verifikasi di `https://` atau `localhost` bahwa `crossOriginIsolated === true`, `SharedArrayBuffer` tersedia, dan aset WASM termuat.
+
+## Build EAS
+
+`eas.json` menyediakan dua profil: `preview` (distribusi internal, APK Android dan simulator iOS) serta `production`. Proyek ini memakai npm, sehingga jalankan misalnya:
+
+```bash
+npx eas-cli@latest build --profile preview --platform android
+```
+
+Pada proyek berbasis bun, gunakan `bunx eas-cli` menggantikan `npx eas-cli@latest`. Build memerlukan akun Expo dan login terlebih dahulu; tidak ada build native lokal dalam repositori ini.
+
+## Batasan yang disengaja
+
+- Tidak menampilkan kategori risiko karena ambang belum disahkan.
+- Tidak mengklaim validitas, akurasi, atau kemampuan diagnosis.
+- Tidak ada fitur hapus riwayat, ekspor, atau backup pada MVP.
+- Tidak ada autentikasi, sinkronisasi, atau backend.
+
+Pertanyaan ilmiah dan produk yang masih terbuka dicatat di [`sistem-pakar-ai/OPEN_QUESTIONS.md`](sistem-pakar-ai/OPEN_QUESTIONS.md).

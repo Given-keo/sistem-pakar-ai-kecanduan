@@ -1,0 +1,6 @@
+# Static hosts that support Netlify/Cloudflare-style _headers (for example
+# Netlify and Cloudflare Pages) must send these headers for expo-sqlite web.
+# EAS Hosting reads the equivalent entries from app.json instead.
+/*
+  Cross-Origin-Embedder-Policy: credentialless
+  Cross-Origin-Opener-Policy: same-origin
