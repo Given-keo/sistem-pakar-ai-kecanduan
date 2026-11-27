@@ -79,14 +79,20 @@ function BootstrapScreen() {
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   const theme = useTheme();
+  const isWebDatabaseLock =
+    error.message.includes('createSyncAccessHandle') ||
+    error.message.includes('Access Handles cannot be created');
 
   return (
     <View style={[styles.bootstrap, { backgroundColor: theme.background, padding: Spacing.four }]}>
       <Card tone="danger" style={styles.errorCard}>
-        <ThemedText type="subtitle">Aplikasi gagal disiapkan</ThemedText>
+        <ThemedText type="subtitle">
+          {isWebDatabaseLock ? 'Database web sedang dipakai tab lain' : 'Aplikasi gagal disiapkan'}
+        </ThemedText>
         <ThemedText type="small">
-          Database lokal tidak dapat dibuka. Coba lagi, lalu mulai ulang aplikasi jika masalah
-          berlanjut.
+          {isWebDatabaseLock
+            ? 'expo-sqlite di web hanya mengizinkan satu tab/jendela per alamat aplikasi. Tutup tab atau jendela lain yang masih membuka aplikasi ini, tunggu sebentar, lalu tekan Coba lagi. Jika masih gagal, muat ulang halaman atau hentikan lalu jalankan kembali dev server.'
+            : 'Database lokal tidak dapat dibuka. Coba lagi, lalu mulai ulang aplikasi jika masalah berlanjut.'}
         </ThemedText>
         <ThemedText type="code">{error.message}</ThemedText>
         <AppButton

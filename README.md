@@ -103,6 +103,19 @@ Cakupan:
 
 Web memakai output SPA (`web.output: "single"`). `expo-sqlite` di web memerlukan WebAssembly dan header `Cross-Origin-Embedder-Policy: credentialless` serta `Cross-Origin-Opener-Policy: same-origin`; keduanya dikonfigurasi di `metro.config.js` (dev server) dan plugin `expo-router` pada `app.json` (EAS Hosting). Saat men-deploy folder `dist`, host statis juga **wajib** mengirim kedua header tersebut agar SQLite web berfungsi. `public/_headers` menyediakan header itu untuk host yang mendukung format Netlify/Cloudflare Pages; untuk host lain, konfigurasikan setara di server atau CDN. Verifikasi di `https://` atau `localhost` bahwa `crossOriginIsolated === true`, `SharedArrayBuffer` tersedia, dan aset WASM termuat.
 
+### Error `createSyncAccessHandle` / "Access Handles cannot be created"
+
+Ini bukan kerusakan data aplikasi. Backend OPFS `expo-sqlite` di web hanya mengizinkan **satu tab/jendela per alamat aplikasi** membuka file database yang sama. Jika dua tab `localhost:8081` terbuka, tab kedua gagal saat aplikasi disiapkan.
+
+Cara memulihkan:
+
+1. Tutup semua tab/jendela browser lain yang masih membuka aplikasi di origin yang sama (termasuk tab lama dari sesi development sebelumnya).
+2. Tunggu beberapa detik, lalu muat ulang tab yang tersisa (`Ctrl+R`) atau tekan `r` di terminal Expo.
+3. Jika masih gagal, hentikan dev server (`Ctrl+C`), jalankan `npx.cmd expo start --clear`, lalu buka **satu tab saja**.
+4. Sebagai alternatif, jalankan di Expo Go / emulator (`a` atau `i`) yang tidak memiliki batasan OPFS ini.
+
+Sinkronisasi antar-tab belum didukung `expo-sqlite`; lihat [expo/expo#36835](https://github.com/expo/expo/issues/36835).
+
 ## Build EAS
 
 `eas.json` menyediakan dua profil: `preview` (distribusi internal, APK Android dan simulator iOS) serta `production`. Proyek ini memakai npm, sehingga jalankan misalnya:
