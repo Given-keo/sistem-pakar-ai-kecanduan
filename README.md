@@ -1,35 +1,35 @@
 # AI Awareness
 
-Aplikasi mobile screening edukatif untuk membantu Generasi Z merefleksikan pola penggunaan AI. Dibangun dengan Expo SDK 58, React Native, TypeScript, Expo Router, dan SQLite lokal. Tidak ada akun, backend, cloud sync, atau pengiriman data ke pihak ketiga.
+Aplikasi mobile screening edukatif untuk membantu Generasi Z merefleksikan pola penggunaan AI. Dibangun dengan Expo SDK 58, React Native, TypeScript, Expo Router, SQLite lokal, dan client Supabase read-only (scaffold knowledge base). Tidak ada akun atau pengiriman jawaban pengguna ke cloud pada MVP.
 
-> **PENTING — data DEMO.** Aplikasi ini **bukan** AIAS-21 resmi. Seluruh 21 butir pertanyaan, skala frekuensi, tujuh dimensi, hipotesis, dan bobot Certainty Factor (CF) di dalam aplikasi adalah **data sintetis berlabel DEMO** (`DEMO-1.0.0`) untuk pengembangan dan pengujian. Data tersebut belum divalidasi dan tidak boleh dipakai sebagai hasil penelitian, diagnosis, atau klaim klinis. Lihat [`sistem-pakar-ai/OPEN_QUESTIONS.md`](sistem-pakar-ai/OPEN_QUESTIONS.md).
+> **PENTING — data DEMO.** Aplikasi ini **bukan** AIAS-21 resmi. Seluruh 21 butir pertanyaan, skala frekuensi, tujuh dimensi, hipotesis, dan bobot Certainty Factor (CF) di dalam aplikasi adalah **data sintetis berlabel DEMO** (`DEMO-1.1.0`) untuk pengembangan dan pengujian. Data tersebut belum divalidasi dan tidak boleh dipakai sebagai hasil penelitian, diagnosis, atau klaim klinis. Lihat [`sistem-pakar-ai/OPEN_QUESTIONS.md`](sistem-pakar-ai/OPEN_QUESTIONS.md).
 
 ## Fitur MVP
 
 - **Beranda** dengan penjelasan singkat, alur, dan disclaimer.
 - **Kuesioner** 21 butir demo, satu pertanyaan per layar, progres, validasi jawaban, dan state loading/error.
-- **Hasil** berupa persentase CF, tanpa label rendah/sedang/tinggi karena ambang kategori belum disahkan.
-- **Riwayat** tersimpan di SQLite, lengkap dengan detail jawaban dan snapshot nilai CF saat sesi dikerjakan.
-- **Tentang** berisi formula CF, daftar dimensi, batasan, dan informasi privasi.
+- **Hasil** berupa hipotesis terpilih, posterior Naive Bayes, CF, rata-rata Likert, dan kategori adaptasi AIDep-22 berlabel DEMO.
+- **Riwayat** tersimpan di SQLite, lengkap dengan detail jawaban dan snapshot seluruh nilai saat sesi dikerjakan.
+- **Tentang** berisi alur hybrid NB → CF, daftar dimensi, batasan, dan informasi privasi.
 - Dukungan mode terang/gelap dan layout responsif untuk web.
 
-## Metode Certainty Factor
+## Metode hybrid: Naive Bayes → Certainty Factor
 
-Implementasi berada di [`src/features/screening/services/certaintyFactor.ts`](src/features/screening/services/certaintyFactor.ts) dan bebas dari dependensi React, Expo, maupun database.
+Keputusan desain lengkap ada di [`sistem-pakar-ai/HYBRID_INFERENCE.md`](sistem-pakar-ai/HYBRID_INFERENCE.md). Implementasi service berada di `src/features/screening/services/naiveBayes.ts`, `certaintyFactor.ts`, dan `screeningService.ts`, bebas dari dependensi React, Expo, maupun database.
 
 ```text
-CF[H,E]      = CF[H] × CF[E]
+P(H|E)       = P(H) × ∏ P(Ei|H) / Σk [P(Hk) × ∏ P(Ei|Hk)]
+CF[H,Ei]     = CF pakar × CF user
 CFgabung     = CF1 + CF2 × (1 − CF1)
-Persentase   = CF akhir × 100
+Kategori     = mean Likert 1–5 → Rendah / Sedang / Tinggi (adaptasi AIDep-22, DEMO)
 ```
 
-Aturan implementasi:
-
-- CF tunggal dan CF pakar divalidasi harus berupa angka berhingga pada rentang `0–1`.
-- Nilai negatif **ditolak** dengan error khusus, karena dokumen sumber hanya mendefinisikan kombinasi untuk CF positif.
-- Evidence dikelompokkan per hipotesis; evidence dari hipotesis berbeda tidak pernah dicampur.
-- Kombinasi dilakukan berurutan untuk seluruh evidence positif pada hipotesis yang sama.
-- Bila knowledge base memiliki lebih dari satu hipotesis, aplikasi tidak mengarang nilai akhir gabungan (`overallCf = null`) sampai aturan agregasi disahkan peneliti.
+- NB memilih hipotesis `H*` dengan posterior terbesar; CF lalu mengukur keyakinan **hanya** untuk evidence yang mengarah ke `H*`. Keduanya tidak dijumlahkan.
+- Prior seragam dan likelihood = `cfExpert` adalah placeholder DEMO karena data latih berlabel belum ada.
+- Kelima jurnal yang ada adalah landasan CF/instrumen, bukan hybrid. Referensi hybrid berada di domain lain dan tidak dipakai sebagai klaim akurasi.
+- CF tunggal dan CF pakar divalidasi pada rentang `0–1`; nilai negatif ditolak.
+- Evidence dari hipotesis berbeda tidak pernah dicampur.
+- Karena knowledge base demo hanya punya satu hipotesis, posterior NB selalu 100% — ini keterbatasan demo, bukan bukti akurasi.
 
 ## Struktur proyek
 
@@ -44,15 +44,15 @@ src/
       components/              # Komponen kuesioner
       data/knowledgeBase.ts    # Knowledge base DEMO
       hooks/                   # Pemuat data screening
-      services/                # CF engine + evaluasi screening
+      services/                # Mesin NB + CF + orkestrasi screening
     history/hooks/             # Pemuat riwayat
   shared/
     components/                # Tombol, kartu, badge, state view, dll.
-    database/                  # Schema, migrasi/seeding, repository
+    database/                  # Schema, migrasi/seeding, repository, metadata, client + fetch Supabase
     types/                     # Tipe domain
     utils/                     # Format tanggal/persentase, error
   constants/theme.ts           # Design token
-tests/                         # Vitest: CF, service, knowledge base, SQLite
+tests/                         # Vitest: NB, CF, kategori, service, knowledge base, SQLite
 ```
 
 ## Menjalankan
@@ -77,27 +77,44 @@ npx expo-doctor
 
 Di PowerShell Windows, gunakan `npm.cmd`/`npx.cmd` bila skrip `npm.ps1` diblokir.
 
-## Database lokal
+### Menghubungkan Supabase (opsional)
 
-- Nama database: `ai-awareness.db` (`src/shared/database/schema.ts`).
+1. Buat project di Supabase, lalu buka **SQL Editor**.
+2. Jalankan isi `supabase/migrations/0001_knowledge_base.sql` (tabel + RLS `SELECT`-only), lalu `supabase/seed.sql` (data DEMO).
+3. Salin `.env.example` menjadi `.env.local` dan isi URL serta publishable key dari dashboard.
+4. Mulai ulang `npx expo start`. Aplikasi mengambil knowledge base saat startup dan menyimpannya ke cache lokal.
+
+Tanpa langkah di atas, aplikasi tetap memakai knowledge base DEMO yang di-seed dari bundle.
+
+## Database: SQLite lokal + Supabase
+
+- **Supabase** menyimpan knowledge base (`dimensions`, `symptoms`, `answer_options`, `rules`, `hypotheses`, `instrument_metadata`) dengan RLS `SELECT`-only untuk klien. SQL siap pakai ada di `supabase/migrations/0001_knowledge_base.sql` dan `supabase/seed.sql` (seed berisi data **DEMO**, bukan instrumen resmi).
+- Konfigurasi: salin `.env.example` ke `.env.local` lalu isi `EXPO_PUBLIC_SUPABASE_URL` dan `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Jangan pernah menaruh `service_role` di aplikasi.
+- Saat startup, aplikasi menjalankan migrasi lokal lalu mencoba sinkronisasi knowledge base Supabase secara read-only (`src/shared/database/remoteKnowledgeBase.ts`). Payload divalidasi sebelum ditulis ke cache; jika gagal/timeout/offline/env absen, cache lokal terakhir tetap dipakai.
+- `getSupabaseClient()` mengembalikan `null` bila env var absen, sehingga aplikasi tetap berjalan tanpa Supabase.
+- Jawaban tidak dikirim ke Supabase pada MVP.
+- Nama database lokal: `ai-awareness.db` (`src/shared/database/schema.ts`).
 - Schema dibuat dan knowledge base demo di-seed saat aplikasi pertama kali dibuka (`src/shared/database/migrate.ts`).
-- Tabel `app_metadata` menyimpan versi knowledge base yang aktif. Bila versi berubah, seeding diulang otomatis walaupun `DATABASE_VERSION` tidak dinaikkan.
+- Tabel `app_metadata` menyimpan versi knowledge base aktif, sumbernya (`bundled`/`supabase`), dan metadata instrumen dalam JSON. Bila versi berubah pada cache bundled, seeding diulang; cache Supabase tidak ditimpa oleh seed bundled saat migrasi.
 - Seeding bersifat idempotent menggunakan `ON CONFLICT` berdasarkan kode stabil.
-- Tabel: `dimensions`, `symptoms`, `answer_options`, `rules`, `diagnosis_history`, `diagnosis_answers`.
-- Sesi disimpan dalam satu transaksi. Teks pertanyaan, label jawaban, CF pengguna, dan CF pakar disimpan sebagai snapshot agar riwayat lama tetap terbaca ketika knowledge base diperbarui.
-- `category_result` sengaja dibiarkan `NULL` karena ambang kategori belum ditetapkan.
+- Tabel lokal: cache `dimensions`, `symptoms`, `answer_options`, `rules`, `hypotheses`, serta `diagnosis_history`, `diagnosis_answers`. Metadata instrumen disimpan sebagai JSON di `app_metadata`.
+- Sesi disimpan dalam satu transaksi. Teks pertanyaan, label jawaban, CF pengguna, skor Likert, dan kode hipotesis disimpan sebagai snapshot agar riwayat lama tetap terbaca.
+- `diagnosis_history` menyimpan `nb_hypothesis_code`, `nb_posterior`, `cf_result`, `likert_mean`, dan `category_result` (adaptasi AIDep-22, DEMO).
 
 ## Pengujian
 
-40 unit test berjalan dengan Vitest. Test database memakai `sql.js` (dev-only) sebagai SQLite in-memory sehingga migrasi, pengecekan versi knowledge base, seeding, penyimpanan, dan pembacaan riwayat diuji tanpa emulator.
+56 unit test berjalan dengan Vitest. Test database memakai `sql.js` (dev-only) sebagai SQLite in-memory sehingga migrasi, pengecekan versi knowledge base, seeding, penyimpanan, pembacaan riwayat, validasi payload Supabase, dan penulisan cache diuji tanpa emulator.
 
 Cakupan:
 
 - Perkalian CF evidence, kombinasi positif, konversi persentase, penolakan CF negatif/out-of-range, dan pemisahan hipotesis.
-- Evaluasi screening: urutan pertanyaan, jawaban tidak lengkap, opsi tidak dikenal, aturan ganda/kurang, dan multi-hipotesis.
+- Naive Bayes: prior dari knowledge base bila tersedia (jika tidak, prior seragam DEMO), likelihood dari `cfExpert`, normalisasi posterior, pemilihan `H*`, pengecualian jawaban `cfUser = 0`, dan fallback prior saat semua likelihood nol.
+- Kategori AIDep-22 adaptasi: batas 2,49 / 2,50 / 3,49 / 3,50 dan nilai di luar rentang Likert.
+- Evaluasi screening: urutan pertanyaan, jawaban tidak lengkap, opsi tidak dikenal, aturan ganda/kurang, seleksi hipotesis NB, CF hanya untuk `H*`, dan `likertMean`.
 - Integritas knowledge base demo: 21 butir, 7 dimensi, 3 butir per dimensi, satu aturan per butir.
-- Migrasi idempotent, deteksi perubahan versi knowledge base, seeding, save/list/detail riwayat, dan snapshot riwayat.
-- Opsi jawaban ikut ditandai sebagai data demo, dan hasil multi-hipotesis tidak diisi dengan kode hipotesis rekaan.
+- Migrasi idempotent, deteksi perubahan versi knowledge base, seeding, save/list/detail riwayat, dan snapshot riwayat (termasuk `nb_hypothesis_code`, `nb_posterior`, `likert_mean`, `category_result`, serta `likert_score`/`hypothesis_code` per jawaban).
+- Opsi jawaban ikut ditandai sebagai data demo, dan kode hipotesis pada riwayat berasal dari hasil seleksi NB, bukan rekaan.
+- Supabase: payload lengkap diterima, payload rusak/cf di luar rentang/relasi tidak valid ditolak, cache remote menimpa cache lama tanpa merusak riwayat, dan gejala yang hilang dinonaktifkan.
 
 ## Catatan web
 
@@ -128,9 +145,9 @@ Pada proyek berbasis bun, gunakan `bunx eas-cli` menggantikan `npx eas-cli@lates
 
 ## Batasan yang disengaja
 
-- Tidak menampilkan kategori risiko karena ambang belum disahkan.
+- Kategori hanya berupa adaptasi AIDep-22 pada butir demo dan selalu ditandai DEMO; bukan skor resmi maupun hasil tervalidasi.
 - Tidak mengklaim validitas, akurasi, atau kemampuan diagnosis.
 - Tidak ada fitur hapus riwayat, ekspor, atau backup pada MVP.
-- Tidak ada autentikasi, sinkronisasi, atau backend.
+- Tidak ada autentikasi; jawaban tidak disinkronisasi ke Supabase pada MVP.
 
 Pertanyaan ilmiah dan produk yang masih terbuka dicatat di [`sistem-pakar-ai/OPEN_QUESTIONS.md`](sistem-pakar-ai/OPEN_QUESTIONS.md).

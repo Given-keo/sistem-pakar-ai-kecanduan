@@ -69,8 +69,16 @@ export default function HistoryDetailScreen() {
       <Card tone="muted">
         <InfoRow label="Versi knowledge base" value={data.knowledgeBaseVersion} />
         <InfoRow label="Jumlah jawaban" value={`${data.answers.length} pertanyaan`} />
-        <InfoRow label="Kategori" value={data.categoryResult ?? 'Belum dikonfigurasi'} />
-        <InfoRow label="Hipotesis" value={data.hypothesisCode ?? '—'} />
+        <InfoRow
+          label="Kategori (adaptasi AIDep-22, DEMO)"
+          value={data.categoryResult ?? '—'}
+        />
+        <InfoRow label="Hipotesis NB" value={data.nbHypothesisCode ?? '—'} />
+        <InfoRow label="Posterior NB" value={formatPercentage(data.nbPosterior)} />
+        <InfoRow
+          label="Rata-rata Likert"
+          value={data.likertMean === null ? '—' : data.likertMean.toFixed(2).replace('.', ',')}
+        />
       </Card>
 
       <Card>

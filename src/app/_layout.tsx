@@ -16,6 +16,8 @@ import { AppButton } from '@/shared/components/button';
 import { Card } from '@/shared/components/card';
 import { DATABASE_NAME } from '@/shared/database/schema';
 import { migrateDbIfNeeded } from '@/shared/database/migrate';
+import { syncRemoteKnowledgeBase } from '@/shared/database/remoteKnowledgeBase';
+import type { AppDatabase } from '@/shared/database/types';
 import { Colors, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -43,7 +45,7 @@ export default function RootLayout() {
       <Suspense fallback={<BootstrapScreen />}>
         <SQLiteProvider
           databaseName={DATABASE_NAME}
-          onInit={migrateDbIfNeeded}
+          onInit={initializeDatabase}
           useSuspense>
           <Stack
             screenOptions={{
@@ -62,6 +64,15 @@ export default function RootLayout() {
       </Suspense>
     </ThemeProvider>
   );
+}
+
+/**
+ * Local migration first, then a best-effort read-only Supabase sync. The sync
+ * never throws, so an offline device still boots into the cached knowledge base.
+ */
+async function initializeDatabase(db: AppDatabase): Promise<void> {
+  await migrateDbIfNeeded(db);
+  await syncRemoteKnowledgeBase(db);
 }
 
 function BootstrapScreen() {

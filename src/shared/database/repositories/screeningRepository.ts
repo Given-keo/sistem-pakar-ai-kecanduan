@@ -1,14 +1,26 @@
+import { KNOWLEDGE_BASE_VERSION } from '@/features/screening/data/knowledgeBase';
 import type {
   AnswerOption,
   ExpertRule,
+  InstrumentMetadata,
+  KnowledgeBaseSource,
   SaveScreeningInput,
   ScreeningBundle,
   ScreeningHistoryAnswer,
   ScreeningHistoryDetail,
   ScreeningHistorySummary,
+  ScreeningHypothesis,
   ScreeningQuestion,
 } from '@/shared/types/domain';
 
+import {
+  INSTRUMENT_METADATA_KEY,
+  KNOWLEDGE_BASE_SOURCE_BUNDLED,
+  KNOWLEDGE_BASE_SOURCE_KEY,
+  KNOWLEDGE_BASE_SOURCE_SUPABASE,
+  KNOWLEDGE_BASE_VERSION_KEY,
+  getMetadataValue,
+} from '../metadata';
 import type { AppDatabase } from '../types';
 
 interface QuestionRow {
@@ -27,6 +39,7 @@ interface AnswerOptionRow {
   code: string;
   label: string;
   cf_user: number;
+  likert_score: number;
   sort_order: number;
 }
 
@@ -38,12 +51,23 @@ interface RuleRow {
   is_demo: number;
 }
 
+interface HypothesisRow {
+  code: string;
+  name: string;
+  description: string;
+  prior: number | null;
+  is_demo: number;
+}
+
 interface HistoryRow {
   id: number;
   diagnosis_date: string;
   cf_result: number | null;
   category_result: string | null;
   hypothesis_code: string | null;
+  nb_hypothesis_code: string | null;
+  nb_posterior: number | null;
+  likert_mean: number | null;
   knowledge_base_version: string;
   is_demo: number;
 }
@@ -54,7 +78,57 @@ interface HistoryAnswerRow {
   answer_label_snapshot: string;
   dimension_name_snapshot: string;
   cf_user_snapshot: number;
+  likert_score_snapshot: number;
   cf_expert_snapshot: number;
+  hypothesis_code: string;
+}
+
+export interface KnowledgeBaseMeta {
+  version: string;
+  source: KnowledgeBaseSource;
+  instrumentMetadata: InstrumentMetadata | null;
+}
+
+/** Reads the version/source actually cached on this device. */
+export async function getKnowledgeBaseMeta(db: AppDatabase): Promise<KnowledgeBaseMeta> {
+  const [version, source, rawInstrument] = await Promise.all([
+    getMetadataValue(db, KNOWLEDGE_BASE_VERSION_KEY),
+    getMetadataValue(db, KNOWLEDGE_BASE_SOURCE_KEY),
+    getMetadataValue(db, INSTRUMENT_METADATA_KEY),
+  ]);
+
+  let instrumentMetadata: InstrumentMetadata | null = null;
+  if (rawInstrument) {
+    try {
+      const parsed: unknown = JSON.parse(rawInstrument);
+      if (typeof parsed === 'object' && parsed !== null) {
+        const value = parsed as Record<string, unknown>;
+        instrumentMetadata = {
+          version: typeof value.version === 'string' ? value.version : version ?? KNOWLEDGE_BASE_VERSION,
+          instrumentName:
+            typeof value.instrumentName === 'string' ? value.instrumentName : 'Tidak tersedia',
+          categorySource:
+            typeof value.categorySource === 'string' ? value.categorySource : 'Tidak tersedia',
+          publishedAt: typeof value.publishedAt === 'string' ? value.publishedAt : null,
+        };
+      }
+    } catch {
+      instrumentMetadata = null;
+    }
+  }
+
+  const resolvedSource: KnowledgeBaseSource =
+    source === KNOWLEDGE_BASE_SOURCE_SUPABASE
+      ? KNOWLEDGE_BASE_SOURCE_SUPABASE
+      : source === KNOWLEDGE_BASE_SOURCE_BUNDLED
+        ? KNOWLEDGE_BASE_SOURCE_BUNDLED
+        : 'unknown';
+
+  return {
+    version: version ?? KNOWLEDGE_BASE_VERSION,
+    source: resolvedSource,
+    instrumentMetadata,
+  };
 }
 
 export async function loadScreeningBundle(db: AppDatabase): Promise<ScreeningBundle> {
@@ -76,7 +150,7 @@ export async function loadScreeningBundle(db: AppDatabase): Promise<ScreeningBun
   );
 
   const optionRows = await db.getAllAsync<AnswerOptionRow>(
-    `SELECT id, code, label, cf_user, sort_order
+    `SELECT id, code, label, cf_user, likert_score, sort_order
      FROM answer_options
      ORDER BY sort_order ASC, id ASC`,
     [],
@@ -105,6 +179,7 @@ export async function loadScreeningBundle(db: AppDatabase): Promise<ScreeningBun
     code: row.code,
     label: row.label,
     cfUser: row.cf_user,
+    likertScore: row.likert_score,
     sortOrder: row.sort_order,
   }));
 
@@ -116,14 +191,43 @@ export async function loadScreeningBundle(db: AppDatabase): Promise<ScreeningBun
     isDemo: row.is_demo === 1,
   }));
 
-  return { questions, answerOptions, rules };
+  const hypothesisRows = await db.getAllAsync<HypothesisRow>(
+    `SELECT code, name, description, prior, is_demo
+      FROM hypotheses
+      ORDER BY code ASC`,
+    [],
+  );
+  const hypotheses: ScreeningHypothesis[] = hypothesisRows.map((row) => ({
+    code: row.code,
+    name: row.name,
+    description: row.description,
+    prior: row.prior,
+    isDemo: row.is_demo === 1,
+  }));
+
+  const meta = await getKnowledgeBaseMeta(db);
+  const isDemo =
+    questions.some((item) => item.isDemo) ||
+    rules.some((item) => item.isDemo) ||
+    hypotheses.some((item) => item.isDemo === true);
+
+  return {
+    questions,
+    answerOptions,
+    rules,
+    hypotheses,
+    knowledgeBaseVersion: meta.version,
+    knowledgeBaseSource: meta.source,
+    instrumentMetadata: meta.instrumentMetadata,
+    isDemo,
+  };
 }
 
 /**
  * Saves the history row, every answer, and the result in one transaction.
  * All values are bound parameters; no user input is interpolated into SQL.
- * `hypothesis_code` mirrors `overallHypothesisCode`: it stays NULL when there is
- * no agreed single overall result, instead of silently picking the first one.
+ * `hypothesis_code` mirrors the hypothesis chosen by Naive Bayes. `nb_posterior`,
+ * `likert_mean`, and `category_result` are snapshots of that same session.
  */
 export async function saveScreeningEvaluation(
   db: AppDatabase,
@@ -136,14 +240,17 @@ export async function saveScreeningEvaluation(
     const historyResult = await db.runAsync(
       `INSERT INTO diagnosis_history
          (user_name, diagnosis_date, cf_result, category_result, hypothesis_code,
-          knowledge_base_version, is_demo)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          nb_hypothesis_code, nb_posterior, likert_mean, knowledge_base_version, is_demo)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         null,
         createdAt,
         evaluation.overallCf,
-        null,
+        evaluation.categoryResult,
         evaluation.overallHypothesisCode,
+        evaluation.nbHypothesisCode,
+        evaluation.nbPosterior,
+        evaluation.likertMean,
         knowledgeBaseVersion,
         isDemo ? 1 : 0,
       ],
@@ -155,15 +262,18 @@ export async function saveScreeningEvaluation(
       await db.runAsync(
         `INSERT INTO diagnosis_answers
            (history_id, symptom_id, answer_option_id, cf_user_snapshot,
-            cf_expert_snapshot, question_text_snapshot, answer_label_snapshot,
+            likert_score_snapshot, cf_expert_snapshot, hypothesis_code,
+            question_text_snapshot, answer_label_snapshot,
             dimension_name_snapshot, sort_order_snapshot)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           historyId,
           answer.questionId,
           answer.optionId,
           answer.cfUser,
+          answer.likertScore,
           answer.cfExpert,
+          answer.hypothesisCode,
           answer.questionText,
           answer.optionLabel,
           answer.dimensionName,
@@ -190,6 +300,9 @@ export async function listScreeningHistory(
        cf_result,
        category_result,
        hypothesis_code,
+       nb_hypothesis_code,
+       nb_posterior,
+       likert_mean,
        knowledge_base_version,
        is_demo
      FROM diagnosis_history
@@ -211,6 +324,9 @@ export async function getScreeningHistoryDetail(
        cf_result,
        category_result,
        hypothesis_code,
+       nb_hypothesis_code,
+       nb_posterior,
+       likert_mean,
        knowledge_base_version,
        is_demo
      FROM diagnosis_history
@@ -229,7 +345,9 @@ export async function getScreeningHistoryDetail(
        answer_label_snapshot,
        dimension_name_snapshot,
        cf_user_snapshot,
-       cf_expert_snapshot
+       likert_score_snapshot,
+       cf_expert_snapshot,
+       hypothesis_code
      FROM diagnosis_answers
      WHERE history_id = ?
      ORDER BY sort_order_snapshot ASC, id ASC`,
@@ -242,7 +360,9 @@ export async function getScreeningHistoryDetail(
     answerLabel: row.answer_label_snapshot,
     dimensionName: row.dimension_name_snapshot,
     cfUser: row.cf_user_snapshot,
+    likertScore: row.likert_score_snapshot,
     cfExpert: row.cf_expert_snapshot,
+    hypothesisCode: row.hypothesis_code,
   }));
 
   return {
@@ -258,6 +378,9 @@ function mapHistorySummary(row: HistoryRow): ScreeningHistorySummary {
     cfResult: row.cf_result,
     categoryResult: row.category_result,
     hypothesisCode: row.hypothesis_code,
+    nbHypothesisCode: row.nb_hypothesis_code,
+    nbPosterior: row.nb_posterior,
+    likertMean: row.likert_mean,
     knowledgeBaseVersion: row.knowledge_base_version,
     isDemo: row.is_demo === 1,
   };

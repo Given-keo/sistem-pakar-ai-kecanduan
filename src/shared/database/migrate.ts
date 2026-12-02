@@ -7,8 +7,18 @@ import {
   KNOWLEDGE_BASE_VERSION,
 } from '@/features/screening/data/knowledgeBase';
 
+import {
+  KNOWLEDGE_BASE_SOURCE_BUNDLED,
+  KNOWLEDGE_BASE_SOURCE_KEY,
+  KNOWLEDGE_BASE_SOURCE_SUPABASE,
+  KNOWLEDGE_BASE_VERSION_KEY,
+  getMetadataValue,
+  setMetadataValue,
+} from './metadata';
 import { DATABASE_VERSION, SCHEMA_SQL } from './schema';
 import type { AppDatabase } from './types';
+
+export { KNOWLEDGE_BASE_VERSION_KEY } from './metadata';
 
 interface IdByCodeRow {
   id: number;
@@ -19,15 +29,13 @@ interface UserVersionRow {
   user_version: number;
 }
 
-interface MetadataRow {
-  value: string;
-}
-
 interface ColumnInfoRow {
   name: string;
 }
 
-export const KNOWLEDGE_BASE_VERSION_KEY = 'knowledge_base_version';
+interface CountRow {
+  c: number;
+}
 
 /**
  * Creates the schema, upgrades older databases, and seeds or refreshes the demo
@@ -49,26 +57,83 @@ export async function migrateDbIfNeeded(db: AppDatabase): Promise<void> {
 
   await db.execAsync(SCHEMA_SQL);
   await ensureAnswerOptionMetadataColumns(db);
+  await ensureHybridColumns(db);
 
-  const storedVersion = await db.getFirstAsync<MetadataRow>(
-    'SELECT value FROM app_metadata WHERE key = ?',
-    [KNOWLEDGE_BASE_VERSION_KEY],
+  const storedVersion = await getMetadataValue(db, KNOWLEDGE_BASE_VERSION_KEY);
+  const source = await getMetadataValue(db, KNOWLEDGE_BASE_SOURCE_KEY);
+  const countRow = await db.getFirstAsync<CountRow>(
+    'SELECT COUNT(*) AS c FROM symptoms',
+    [],
   );
+  const hasKnowledgeBase = (countRow?.c ?? 0) > 0;
+  const isRemoteCache = source === KNOWLEDGE_BASE_SOURCE_SUPABASE;
+
+  // A Supabase-sourced cache is authoritative. A schema upgrade must add new
+  // tables/columns without replacing it with bundled DEMO rows.
   const needsSeed =
-    currentVersion < DATABASE_VERSION || storedVersion?.value !== KNOWLEDGE_BASE_VERSION;
+    !hasKnowledgeBase ||
+    (!isRemoteCache &&
+      (currentVersion < DATABASE_VERSION || storedVersion !== KNOWLEDGE_BASE_VERSION));
 
   if (needsSeed) {
     await db.withTransactionAsync(async () => {
       await seedKnowledgeBase(db);
-      await db.runAsync(
-        `INSERT INTO app_metadata (key, value) VALUES (?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-        [KNOWLEDGE_BASE_VERSION_KEY, KNOWLEDGE_BASE_VERSION],
-      );
+      await setMetadataValue(db, KNOWLEDGE_BASE_VERSION_KEY, KNOWLEDGE_BASE_VERSION);
+      await setMetadataValue(db, KNOWLEDGE_BASE_SOURCE_KEY, KNOWLEDGE_BASE_SOURCE_BUNDLED);
     });
   }
 
   await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
+}
+
+/**
+ * Version 3 databases add the DEMO hybrid result fields. Existing history rows
+ * keep NULL for new columns instead of being rewritten.
+ */
+async function ensureHybridColumns(db: AppDatabase): Promise<void> {
+  await addColumnIfMissing(
+    db,
+    'answer_options',
+    'likert_score',
+    'INTEGER NOT NULL DEFAULT 1 CHECK (likert_score >= 1 AND likert_score <= 5)',
+  );
+  await addColumnIfMissing(db, 'diagnosis_history', 'nb_hypothesis_code', 'TEXT');
+  await addColumnIfMissing(
+    db,
+    'diagnosis_history',
+    'nb_posterior',
+    'REAL CHECK (nb_posterior IS NULL OR (nb_posterior >= 0 AND nb_posterior <= 1))',
+  );
+  await addColumnIfMissing(
+    db,
+    'diagnosis_history',
+    'likert_mean',
+    'REAL CHECK (likert_mean IS NULL OR (likert_mean >= 1 AND likert_mean <= 5))',
+  );
+  await addColumnIfMissing(
+    db,
+    'diagnosis_answers',
+    'hypothesis_code',
+    "TEXT NOT NULL DEFAULT ''",
+  );
+  await addColumnIfMissing(
+    db,
+    'diagnosis_answers',
+    'likert_score_snapshot',
+    'INTEGER NOT NULL DEFAULT 1 CHECK (likert_score_snapshot >= 1 AND likert_score_snapshot <= 5)',
+  );
+}
+
+async function addColumnIfMissing(
+  db: AppDatabase,
+  table: string,
+  column: string,
+  definition: string,
+): Promise<void> {
+  const columns = await db.getAllAsync<ColumnInfoRow>(`PRAGMA table_info(${table})`, []);
+  if (!columns.some((item) => item.name === column)) {
+    await db.execAsync(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
 }
 
 /**
@@ -89,6 +154,16 @@ async function ensureAnswerOptionMetadataColumns(db: AppDatabase): Promise<void>
 }
 
 export async function seedKnowledgeBase(db: AppDatabase): Promise<void> {
+  await db.runAsync(
+    `INSERT INTO hypotheses (code, name, description, prior, is_demo)
+     VALUES (?, ?, ?, NULL, 1)
+     ON CONFLICT(code) DO UPDATE SET
+       name = excluded.name,
+       description = excluded.description,
+       is_demo = 1`,
+    [DEMO_HYPOTHESIS.code, DEMO_HYPOTHESIS.name, DEMO_HYPOTHESIS.description],
+  );
+
   for (const dimension of DEMO_DIMENSIONS) {
     await db.runAsync(
       `INSERT INTO dimensions (code, name, description, sort_order)
@@ -104,15 +179,23 @@ export async function seedKnowledgeBase(db: AppDatabase): Promise<void> {
   for (const option of DEMO_ANSWER_OPTIONS) {
     await db.runAsync(
       `INSERT INTO answer_options
-         (code, label, cf_user, sort_order, is_demo, source_reference)
-       VALUES (?, ?, ?, ?, 1, ?)
+         (code, label, cf_user, likert_score, sort_order, is_demo, source_reference)
+       VALUES (?, ?, ?, ?, ?, 1, ?)
        ON CONFLICT(code) DO UPDATE SET
          label = excluded.label,
          cf_user = excluded.cf_user,
+         likert_score = excluded.likert_score,
          sort_order = excluded.sort_order,
          is_demo = 1,
          source_reference = excluded.source_reference`,
-      [option.code, option.label, option.cfUser, option.sortOrder, option.sourceReference],
+      [
+        option.code,
+        option.label,
+        option.cfUser,
+        option.likertScore,
+        option.sortOrder,
+        option.sourceReference,
+      ],
     );
   }
 

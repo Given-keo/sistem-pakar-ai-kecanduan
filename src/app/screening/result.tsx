@@ -13,7 +13,7 @@ import { Screen } from '@/shared/components/screen';
 import { ErrorState, LoadingState } from '@/shared/components/state-views';
 import { formatCf, formatDateTime, formatPercentage } from '@/shared/utils/format';
 
-import { Spacing } from '@/constants/theme';
+import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function ResultScreen() {
@@ -30,7 +30,7 @@ export default function ResultScreen() {
   if (status === 'loading') {
     return (
       <Screen scroll={false}>
-        <LoadingState message="Menghitung dan memuat hasil…" />
+        <LoadingState message="Memuat hasil tersimpan…" />
       </Screen>
     );
   }
@@ -47,7 +47,12 @@ export default function ResultScreen() {
     );
   }
 
+  // Layar hasil hanya membaca nilai yang sudah disimpan saat screening.
+  // NB/CF tidak dihitung ulang di sini (lihat HYBRID_INFERENCE.md §5).
   const cfValue = data.cfResult ?? 0;
+  const nbValue = data.nbPosterior ?? 0;
+  const hypothesisName = data.nbHypothesisCode ?? data.hypothesisCode ?? '—';
+  const isSingleDemoHypothesis = hypothesisName === 'AI_USE_RISK_DEMO';
 
   return (
     <Screen>
@@ -60,44 +65,74 @@ export default function ResultScreen() {
           {formatPercentage(data.cfResult)}
         </ThemedText>
         <ThemedText type="body" themeColor="textSecondary">
-          Tingkat keyakinan sistem berdasarkan jawaban Anda dan knowledge base DEMO.
+          Tingkat keyakinan sistem terhadap hipotesis terpilih, berdasarkan jawaban Anda dan
+          knowledge base DEMO.
+        </ThemedText>
+        <ThemedText type="caption" themeColor="textSecondary">
+          {formatDateTime(data.createdAt)}
         </ThemedText>
       </View>
 
-      <ProgressBar
-        value={cfValue}
-        label="Nilai Certainty Factor"
-        valueLabel={`CF ${formatCf(data.cfResult)}`}
-      />
-
       <Card>
-        <ThemedText type="section">Apa arti nilai ini?</ThemedText>
+        <ThemedText type="section">Cara kerja metode</ThemedText>
         <ThemedText type="small">
-          Nilai CF dihitung dari {data.answers.length} evidence positif. Setiap evidence adalah hasil
-          perkalian CF pengguna dengan CF pakar DEMO, lalu seluruh evidence pada hipotesis yang sama
-          dikombinasikan dengan rumus CF positif.
+          Naive Bayes memilih hipotesis dengan posterior terbesar. Certainty Factor lalu mengukur
+          keyakinan hanya untuk evidence yang mengarah ke hipotesis itu. Keduanya tidak dijumlahkan.
         </ThemedText>
         <ThemedText type="small" themeColor="textSecondary">
-          Nilai CF bukan probabilitas dan akan meningkat seiring banyaknya evidence yang mendukung
-          hipotesis yang sama. Kategori interpretasi (misalnya rendah/sedang/tinggi) belum ditetapkan
-          oleh peneliti, sehingga aplikasi hanya menampilkan nilai numerik tanpa label risiko.
+          Prior dan likelihood masih berupa placeholder DEMO karena data latih berlabel belum
+          tersedia. Hasil ini bukan diagnosis klinis dan belum tervalidasi.
         </ThemedText>
       </Card>
 
+      <ProgressBar
+        value={cfValue}
+        label="Certainty Factor (keyakinan)"
+        valueLabel={`CF ${formatCf(data.cfResult)}`}
+      />
+      <ProgressBar
+        value={nbValue}
+        label="Naive Bayes (posterior)"
+        valueLabel={`NB ${formatPercentage(data.nbPosterior)}`}
+      />
+
       <Card tone="muted">
-        <ThemedText type="section">Ringkasan sesi</ThemedText>
-        <InfoRow label="Tanggal" value={formatDateTime(data.createdAt)} />
-        <InfoRow label="Jumlah jawaban" value={`${data.answers.length} pertanyaan`} />
-        <InfoRow label="Versi knowledge base" value={data.knowledgeBaseVersion} />
-        <InfoRow label="Kategori" value={data.categoryResult ?? 'Belum dikonfigurasi'} />
+        <ThemedText type="section">Ringkasan hasil</ThemedText>
+        <InfoRow label="Hipotesis terpilih" value={hypothesisName} />
+        <InfoRow label="Posterior NB" value={formatPercentage(data.nbPosterior)} />
+        <InfoRow label="CF akhir" value={formatCf(data.cfResult)} />
+        <InfoRow
+          label="Rata-rata Likert"
+          value={
+            data.likertMean === null
+              ? '—'
+              : data.likertMean.toFixed(2).replace('.', ',')
+          }
+        />
+        <InfoRow
+          label="Kategori (adaptasi AIDep-22, DEMO)"
+          value={data.categoryResult ?? '—'}
+        />
+        <InfoRow
+          label="Versi knowledge base"
+          value={data.knowledgeBaseVersion}
+        />
       </Card>
 
+      {isSingleDemoHypothesis ? (
+        <Card tone="muted">
+          <ThemedText type="small" themeColor="textSecondary">
+            Knowledge base demo hanya memiliki satu hipotesis, sehingga posterior Naive Bayes
+            secara matematis selalu 100%. Ini adalah keterbatasan demo, bukan bukti akurasi.
+          </ThemedText>
+        </Card>
+      ) : null}
+
       <Card>
-        <ThemedText type="section">Langkah berikutnya</ThemedText>
+        <ThemedText type="section">Refleksi</ThemedText>
         <ThemedText type="small">
-          Gunakan hasil ini sebagai bahan refleksi, bukan vonis. Perhatikan apakah penggunaan AI
-          mulai mengganggu tidur, tugas, hubungan, atau kesehatan mental Anda. Jika ya, pertimbangkan
-          untuk berbicara dengan orang yang dipercaya atau profesional.
+          Gunakan nilai ini sebagai dasar refleksi pola penggunaan AI. Jika merasa khawatir dengan
+          kebiasaan Anda, pertimbangkan untuk berbicara dengan tenaga profesional.
         </ThemedText>
       </Card>
 
@@ -121,8 +156,14 @@ export default function ResultScreen() {
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
+  const theme = useTheme();
+
   return (
-    <View style={styles.infoRow}>
+    <View
+      style={[
+        styles.infoRow,
+        { borderBottomColor: theme.border },
+      ]}>
       <ThemedText type="small" themeColor="textSecondary">
         {label}
       </ThemedText>
@@ -152,13 +193,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: Spacing.three,
-    paddingVertical: 2,
+    paddingVertical: Spacing.two,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   infoValue: {
     flexShrink: 1,
     textAlign: 'right',
   },
   actions: {
-    gap: Spacing.three,
+    gap: Spacing.two,
+  },
+  cardAccent: {
+    borderRadius: Radius.sm,
   },
 });

@@ -1,20 +1,20 @@
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import {
-  DEMO_DIMENSIONS,
-  KNOWLEDGE_BASE_VERSION,
-} from '@/features/screening/data/knowledgeBase';
+import { DEMO_DIMENSIONS } from '@/features/screening/data/knowledgeBase';
+import { useKnowledgeBaseMeta } from '@/features/screening/hooks/use-knowledge-base-meta';
 import { Card } from '@/shared/components/card';
 import { DemoNotice } from '@/shared/components/demo-notice';
 import { DisclaimerCard } from '@/shared/components/disclaimer';
-import { Screen } from '@/shared/components/screen';
+// import { Screen } from '@/shared/components/screen';
+import { Screen } from "@/shared/components/screen";
 
 import { Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export default function AboutScreen() {
   const theme = useTheme();
+  const knowledgeBase = useKnowledgeBaseMeta();
 
   return (
     <Screen topInset>
@@ -27,20 +27,23 @@ export default function AboutScreen() {
       </View>
 
       <Card>
-        <ThemedText type="section">Metode Certainty Factor</ThemedText>
+        <ThemedText type="section">Metode hybrid: Naive Bayes → Certainty Factor</ThemedText>
         <ThemedText type="small">
-          Setiap jawaban memiliki nilai keyakinan pengguna (CF pengguna). Nilai tersebut dikalikan
-          dengan bobot aturan (CF pakar) untuk menghasilkan CF evidence. Evidence positif yang
-          menuju hipotesis yang sama dikombinasikan secara berurutan.
+          Naive Bayes memilih hipotesis dengan posterior terbesar. Certainty Factor lalu mengukur
+          keyakinan hanya untuk evidence yang mengarah ke hipotesis terpilih. Keduanya tidak
+          dijumlahkan menjadi satu skor.
         </ThemedText>
 
+        <Formula>P(H|E) = P(H) × ∏ P(Ei|H) / Σ P(Hk) × ∏ P(Ei|Hk)</Formula>
         <Formula>CF[H,E] = CF[H] × CF[E]</Formula>
         <Formula>CFgabung = CF1 + CF2 × (1 − CF1)</Formula>
-        <Formula>Persentase = CF akhir × 100</Formula>
+        <Formula>Kategori = mean Likert 1–5 (adaptasi AIDep-22, DEMO)</Formula>
 
         <ThemedText type="small" themeColor="textSecondary">
-          Implementasi hanya menerima CF positif pada rentang 0–1 dan menolak nilai negatif, sesuai
-          batasan formula pada dokumen sumber. Nilai dari hipotesis berbeda tidak digabungkan.
+          Prior seragam dan likelihood dari CF pakar adalah placeholder DEMO karena data latih
+          berlabel belum tersedia. Implementasi CF hanya menerima nilai positif pada rentang 0–1.
+          Kelima jurnal yang ada menjadi landasan CF dan instrumen, bukan hybrid; referensi hybrid
+          berada di domain lain dan tidak dipakai sebagai klaim akurasi.
         </ThemedText>
       </Card>
 
@@ -77,21 +80,35 @@ export default function AboutScreen() {
         <ThemedText type="section">Batasan</ThemedText>
         <ThemedText type="small">
           • Bukan alat diagnosis klinis dan tidak menggantikan tenaga profesional.{'\n'}• Kategori
-          rendah/sedang/tinggi belum ditetapkan, sehingga tidak ditampilkan.{'\n'}• Bobot dan butir
-          DEMO tidak boleh dipakai sebagai hasil penelitian.{'\n'}• Aplikasi tidak mengklaim
-          validitas atau akurasi sebelum pengujian empiris.
+          rendah/sedang/tinggi adalah adaptasi AIDep-22 pada butir DEMO, bukan skor resmi.{'\n'}•
+          Bobot, prior, likelihood, dan butir DEMO tidak boleh dipakai sebagai hasil
+          penelitian.{'\n'}• Aplikasi tidak mengklaim validitas atau akurasi sebelum pengujian
+          empiris.
         </ThemedText>
       </Card>
 
       <Card tone="muted">
         <ThemedText type="section">Privasi</ThemedText>
         <ThemedText type="small">
-          Semua jawaban dan hasil disimpan di SQLite pada perangkat. Tidak ada akun, backend, atau
-          pengiriman data ke pihak ketiga. Menghapus aplikasi dapat menghapus seluruh data lokal.
+          Semua jawaban dan hasil disimpan di SQLite pada perangkat. Knowledge base dibaca dari
+          Supabase secara read-only saat dikonfigurasi; bila tidak tersedia, cache lokal terakhir
+          tetap dipakai. Jawaban tidak dikirim ke cloud. Tidak ada akun. Menghapus aplikasi dapat
+          menghapus seluruh data lokal.
         </ThemedText>
         <ThemedText type="caption" themeColor="textSecondary">
-          Versi knowledge base: {KNOWLEDGE_BASE_VERSION}
+          Versi knowledge base: {knowledgeBase.version} · Sumber:{' '}
+          {knowledgeBase.source === 'supabase'
+            ? 'Supabase'
+            : knowledgeBase.source === 'bundled'
+              ? 'Bundled DEMO'
+              : 'Tidak diketahui'}
         </ThemedText>
+        {knowledgeBase.instrumentMetadata ? (
+          <ThemedText type="caption" themeColor="textSecondary">
+            {knowledgeBase.instrumentMetadata.instrumentName} ·{' '}
+            {knowledgeBase.instrumentMetadata.categorySource}
+          </ThemedText>
+        ) : null}
       </Card>
 
       <DemoNotice />

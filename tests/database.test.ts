@@ -96,16 +96,18 @@ describe('SQLite migration, seeding, and screening repository', () => {
     }
   });
 
-  it('does not invent an overall hypothesis code for a multi-hypothesis result', async () => {
+  it('persists the NB-selected hypothesis for a multi-hypothesis result', async () => {
     const historyId = await saveScreeningEvaluation(db, {
       evaluation: {
         answers: [],
-        hypothesisResults: [
-          { hypothesisCode: 'H_A', cf: 0.4, evidenceCount: 1 },
-          { hypothesisCode: 'H_B', cf: 0.3, evidenceCount: 1 },
-        ],
-        overallCf: null,
-        overallHypothesisCode: null,
+        hypothesisResults: [{ hypothesisCode: 'H_A', cf: 0.4, evidenceCount: 1 }],
+        naiveBayesResults: [],
+        overallCf: 0.4,
+        overallHypothesisCode: 'H_A',
+        nbHypothesisCode: 'H_A',
+        nbPosterior: 0.6,
+        likertMean: 4,
+        categoryResult: 'Tinggi',
       },
       knowledgeBaseVersion: KNOWLEDGE_BASE_VERSION,
       isDemo: true,
@@ -113,8 +115,12 @@ describe('SQLite migration, seeding, and screening repository', () => {
     });
 
     const detail = await getScreeningHistoryDetail(db, historyId);
-    expect(detail?.cfResult).toBeNull();
-    expect(detail?.hypothesisCode).toBeNull();
+    expect(detail?.cfResult).toBeCloseTo(0.4, 10);
+    expect(detail?.hypothesisCode).toBe('H_A');
+    expect(detail?.nbHypothesisCode).toBe('H_A');
+    expect(detail?.nbPosterior).toBeCloseTo(0.6, 10);
+    expect(detail?.likertMean).toBe(4);
+    expect(detail?.categoryResult).toBe('Tinggi');
   });
 
   it('persists an evaluation and reads it back as history', async () => {
@@ -148,8 +154,11 @@ describe('SQLite migration, seeding, and screening repository', () => {
       createdAt,
       knowledgeBaseVersion: KNOWLEDGE_BASE_VERSION,
       isDemo: true,
-      categoryResult: null,
+      categoryResult: 'Tinggi',
       hypothesisCode: 'AI_USE_RISK_DEMO',
+      nbHypothesisCode: 'AI_USE_RISK_DEMO',
+      nbPosterior: 1,
+      likertMean: 4,
     });
     expect(history[0].cfResult).toBeCloseTo(evaluation.overallCf!, 10);
 
@@ -160,6 +169,8 @@ describe('SQLite migration, seeding, and screening repository', () => {
       answerLabel: 'Sering',
       dimensionName: 'Penggunaan Kompulsif',
       cfUser: 0.75,
+      likertScore: 4,
+      hypothesisCode: 'AI_USE_RISK_DEMO',
     });
     expect(detail?.answers[0].questionText).toContain('sulit berhenti');
     expect(detail?.answers[0].cfExpert).toBeCloseTo(0.7, 10);

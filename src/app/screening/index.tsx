@@ -5,10 +5,7 @@ import { StyleSheet, View, type ScrollViewInstance } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { AnswerOptionCard } from '@/features/screening/components/answer-option-card';
-import {
-  KNOWLEDGE_BASE_VERSION,
-  QUESTION_PROMPT,
-} from '@/features/screening/data/knowledgeBase';
+import { QUESTION_PROMPT } from '@/features/screening/data/knowledgeBase';
 import { useScreeningData } from '@/features/screening/hooks/use-screening-data';
 import { evaluateScreening } from '@/features/screening/services/screeningService';
 import { Badge } from '@/shared/components/badge';
@@ -114,8 +111,8 @@ export default function ScreeningScreen() {
       const evaluation = evaluateScreening({ ...data, answers });
       const historyId = await saveScreeningEvaluation(db, {
         evaluation,
-        knowledgeBaseVersion: KNOWLEDGE_BASE_VERSION,
-        isDemo: true,
+        knowledgeBaseVersion: data.knowledgeBaseVersion,
+        isDemo: data.isDemo,
         createdAt: new Date().toISOString(),
       });
 
@@ -132,7 +129,7 @@ export default function ScreeningScreen() {
 
   return (
     <Screen scrollRef={scrollRef}>
-      <DemoNotice compact />
+      {data.isDemo ? <DemoNotice compact /> : null}
 
       <ProgressBar
         value={progress}
@@ -194,7 +191,9 @@ export default function ScreeningScreen() {
       </View>
 
       <ThemedText type="caption" themeColor="textSecondary" style={styles.footnote}>
-        Skala jawaban, butir, dan bobot CF pada layar ini adalah data DEMO, bukan instrumen resmi.
+        {data.isDemo
+          ? 'Skala jawaban, butir, dan bobot CF pada layar ini adalah data DEMO, bukan instrumen resmi. '
+          : ''}
         Hasil screening bukan diagnosis klinis dan tidak menggantikan tenaga profesional.
       </ThemedText>
     </Screen>

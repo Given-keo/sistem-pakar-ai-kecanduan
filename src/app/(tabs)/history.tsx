@@ -96,7 +96,7 @@ function HistoryCard({ item }: { item: ScreeningHistorySummary }) {
 
       <View style={styles.metaRow}>
         <ThemedText type="caption" themeColor="textSecondary">
-          {item.categoryResult ?? 'Kategori belum dikonfigurasi'}
+          {item.categoryResult ? `${item.categoryResult} (adaptasi AIDep-22, DEMO)` : 'Kategori tidak tersedia'}
         </ThemedText>
         <ThemedText type="caption" themeColor="textSecondary">
           {item.knowledgeBaseVersion}

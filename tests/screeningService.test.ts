@@ -8,9 +8,9 @@ import {
 import type { AnswerOption, ExpertRule, ScreeningQuestion } from '@/shared/types/domain';
 
 const OPTIONS: AnswerOption[] = [
-  { id: 1, code: 'NEVER', label: 'Tidak pernah', cfUser: 0, sortOrder: 1 },
-  { id: 2, code: 'SOMETIMES', label: 'Kadang-kadang', cfUser: 0.5, sortOrder: 2 },
-  { id: 3, code: 'ALWAYS', label: 'Hampir selalu', cfUser: 1, sortOrder: 3 },
+  { id: 1, code: 'NEVER', label: 'Tidak pernah', cfUser: 0, likertScore: 1, sortOrder: 1 },
+  { id: 2, code: 'SOMETIMES', label: 'Kadang-kadang', cfUser: 0.5, likertScore: 3, sortOrder: 2 },
+  { id: 3, code: 'ALWAYS', label: 'Hampir selalu', cfUser: 1, likertScore: 5, sortOrder: 3 },
 ];
 
 function question(
@@ -97,15 +97,30 @@ describe('evaluateScreening', () => {
     expect(evaluation.answers.map((answer) => answer.questionCode)).toEqual(['Q1', 'Q2']);
   });
 
-  it('does not produce an overall CF when multiple hypotheses exist', () => {
+  it('selects a hypothesis with NB then computes CF only for that hypothesis', () => {
     const evaluation = evaluateScreening({
       ...BASE_INPUT,
       rules: [rule(1, 0.5, 'H1'), rule(2, 0.4, 'H2')],
     });
 
-    expect(evaluation.hypothesisResults).toHaveLength(2);
-    expect(evaluation.overallCf).toBeNull();
-    expect(evaluation.overallHypothesisCode).toBeNull();
+    expect(evaluation.naiveBayesResults).toHaveLength(2);
+    expect(evaluation.nbHypothesisCode).toBe('H1');
+    expect(evaluation.overallHypothesisCode).toBe('H1');
+    // H1 has the larger expert likelihood (0.5 > 0.4) and both are endorsed.
+    expect(evaluation.nbPosterior).toBeCloseTo(0.5 / 0.9, 10);
+    expect(evaluation.hypothesisResults).toHaveLength(1);
+    expect(evaluation.hypothesisResults[0].hypothesisCode).toBe('H1');
+    expect(evaluation.overallCf).toBeCloseTo(0.25, 10);
+  });
+
+  it('derives the category from the mean Likert score (AIDep-22 adaptation)', () => {
+    const low = evaluateScreening({ ...BASE_INPUT, answers: { 1: 1, 2: 1 } });
+    const high = evaluateScreening(BASE_INPUT);
+
+    expect(low.likertMean).toBe(1);
+    expect(low.categoryResult).toBe('Rendah');
+    expect(high.likertMean).toBe(4);
+    expect(high.categoryResult).toBe('Tinggi');
   });
 
   it('rejects an incomplete answer set', () => {

@@ -10,7 +10,7 @@
 
 import type { Dimension, ScreeningHypothesis } from '@/shared/types/domain';
 
-export const KNOWLEDGE_BASE_VERSION = 'DEMO-1.0.0';
+export const KNOWLEDGE_BASE_VERSION = 'DEMO-1.1.0';
 
 export const DEMO_ANSWER_SCALE_REFERENCE =
   'DEMO — skala frekuensi sintetis, bukan AIAS-21 resmi';
@@ -26,6 +26,8 @@ export interface DemoAnswerOptionSeed {
   code: string;
   label: string;
   cfUser: number;
+  /** DEMO mapping: cfUser 0/0.25/0.5/0.75/1 -> Likert 1/2/3/4/5. */
+  likertScore: number;
   sortOrder: number;
   sourceReference: string;
 }
@@ -60,6 +62,7 @@ export const DEMO_ANSWER_OPTIONS: readonly DemoAnswerOptionSeed[] = [
     code: 'NEVER',
     label: 'Tidak pernah',
     cfUser: 0,
+    likertScore: 1,
     sortOrder: 1,
     sourceReference: DEMO_ANSWER_SCALE_REFERENCE,
   },
@@ -67,6 +70,7 @@ export const DEMO_ANSWER_OPTIONS: readonly DemoAnswerOptionSeed[] = [
     code: 'RARELY',
     label: 'Jarang',
     cfUser: 0.25,
+    likertScore: 2,
     sortOrder: 2,
     sourceReference: DEMO_ANSWER_SCALE_REFERENCE,
   },
@@ -74,6 +78,7 @@ export const DEMO_ANSWER_OPTIONS: readonly DemoAnswerOptionSeed[] = [
     code: 'SOMETIMES',
     label: 'Kadang-kadang',
     cfUser: 0.5,
+    likertScore: 3,
     sortOrder: 3,
     sourceReference: DEMO_ANSWER_SCALE_REFERENCE,
   },
@@ -81,6 +86,7 @@ export const DEMO_ANSWER_OPTIONS: readonly DemoAnswerOptionSeed[] = [
     code: 'OFTEN',
     label: 'Sering',
     cfUser: 0.75,
+    likertScore: 4,
     sortOrder: 4,
     sourceReference: DEMO_ANSWER_SCALE_REFERENCE,
   },
@@ -88,6 +94,7 @@ export const DEMO_ANSWER_OPTIONS: readonly DemoAnswerOptionSeed[] = [
     code: 'ALMOST_ALWAYS',
     label: 'Hampir selalu',
     cfUser: 1,
+    likertScore: 5,
     sortOrder: 5,
     sourceReference: DEMO_ANSWER_SCALE_REFERENCE,
   },
